@@ -15,11 +15,23 @@ if (wikiaVaultHash === oldHash) {
 }
 const wikiaVaultDocument = new DOMParser().parseFromString(wikiaVaultPage, "text/html");
 
-// Scince data attributes are generated dynamically, we cannot rely on them to find the tables containing vaulted items.
-const [vaultedItems, formerlyVaulted, notYetVaulted, neverVaulted] = wikiaVaultDocument?.querySelectorAll('#mw-customcollapsible-vaulted > div > div > table');
-if (!vaultedItems || !formerlyVaulted || !notYetVaulted || !neverVaulted) {
-  throw new Error("Could not find the tables containing vaulted items.");
+// The vault tables live in a tabber ("The Vault" section). Each tab is a `div.tabbertab` with a stable `data-title`,
+// whereas the tabber's id is a generated hash, so we look the tables up by tab title.
+function findVaultTable(tabTitle: string) {
+  const table = wikiaVaultDocument?.querySelector(`.tabbertab[data-title="${tabTitle}"] table`);
+  if (!table) {
+    const availableTabs = Array.from(wikiaVaultDocument?.querySelectorAll(".tabbertab[data-title]") ?? [])
+      .map((tab) => (tab as Element).getAttribute("data-title"));
+    console.error(`[prime-vault parser] Could not find the "${tabTitle}" table.`, { availableTabs });
+    throw new Error(`Could not find the "${tabTitle}" table containing vault items.`);
+  }
+  return table;
 }
+
+const vaultedItems = findVaultTable("Vaulted Items");
+const formerlyVaulted = findVaultTable("Formerly Vaulted");
+const notYetVaulted = findVaultTable("Not Yet Vaulted");
+const neverVaulted = findVaultTable("Never Vaulted");
 
 const unmappedEntries: Omit<PrimeVaultInfoEntry, "uniqueName">[] = [];
 
