@@ -20,7 +20,7 @@ jobs:
         with:
           deno-version: lts
       - name: Install dependencies
-        run: deno i npm:@wfcd/items@latest
+        run: deno install
       - name: Run
         run: deno run fetch
       - name: Check for changes

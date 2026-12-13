@@ -1,8 +1,7 @@
 
 import { DOMParser, Element } from "@b-fuze/deno-dom";
 import { encodeHex } from "@std/encoding/hex";
-import Items from "@wfcd/items";
-import { PrimeVaultInfoEntry } from "./types.ts";
+import { PrimeVaultInfoEntry, WarframeItem } from "./types.ts";
 
 const wikiaVaultURL = "https://wiki.warframe.com/w/Prime_Vault";
 const wikiaVaultPage = await fetch(wikiaVaultURL).then((res) => res.text());
@@ -120,16 +119,41 @@ console.info("[prime-vault parser] Parsed vault rows.", {
   parsedEntries: unmappedEntries.length,
 });
 
-const primes = new Items().filter(a => a.name.includes("Prime"));
+// Item data comes straight from the WFCD/warframe-items repository. Its master branch gets new items earlier than the
+// published npm package, and loading JSON this way runs no third-party code.
+const itemsBaseURL = "https://raw.githubusercontent.com/WFCD/warframe-items/master/data/json";
+// Categories that can contain Prime items listed on the vault page (Skins.json holds e.g. the Kavasa Prime Kubrow Collar).
+const itemCategories = [
+  "Warframes", "Primary", "Secondary", "Melee",
+  "Archwing", "Arch-Gun", "Arch-Melee",
+  "Sentinels", "SentinelWeapons", "Pets", "Skins",
+];
+
+async function loadItemCategory(category: string): Promise<WarframeItem[]> {
+  const url = `${itemsBaseURL}/${category}.json`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Failed to download ${url}: ${res.status} ${res.statusText}`);
+  }
+  const data: unknown = await res.json();
+  if (!Array.isArray(data)) {
+    throw new Error(`Unexpected data in ${url}: expected an array of items.`);
+  }
+  return data.filter((item): item is WarframeItem => typeof item?.name === "string" && typeof item?.uniqueName === "string");
+}
+
+const allItems = (await Promise.all(itemCategories.map(loadItemCategory))).flat();
+const primes = allItems.filter((item) => item.name.includes("Prime"));
+console.info("[prime-vault parser] Loaded item data from WFCD/warframe-items.", { items: allItems.length, primes: primes.length });
 const primesByName = new Map(primes.map((item) => [item.name, item]));
-// New Primes show up on the wiki a day or more before @wfcd/items contains them. A few unmappable names are therefore
+// New Primes can show up on the wiki before WFCD/warframe-items contains them. A few unmappable names are therefore
 // expected right after a Prime release and are skipped with a warning. Many unmappable names more likely mean that
 // the parsing broke, so the run fails instead of publishing an incomplete vault state.
 const MAX_SKIPPED_ENTRIES = 5;
 const missingEntries = unmappedEntries.filter((entry) => !primesByName.has(entry.name));
 const missingNames = missingEntries.map((entry) => entry.name);
 if (missingEntries.length > MAX_SKIPPED_ENTRIES) {
-  console.error("[prime-vault parser] Failed to map parsed names to wfcd/items Prime inventory.", {
+  console.error("[prime-vault parser] Failed to map parsed names to WFCD/warframe-items Prime inventory.", {
     totalParsed: unmappedEntries.length,
     totalPrimesInDatabase: primes.length,
     missingNames,
@@ -138,8 +162,8 @@ if (missingEntries.length > MAX_SKIPPED_ENTRIES) {
 }
 if (missingEntries.length > 0) {
   // GitHub Actions workflow command: shows up as a warning annotation on the run.
-  console.log(`::warning title=Unmapped Prime items::Skipped ${missingEntries.length} item(s) not (yet) in @wfcd/items: ${missingNames.join(", ")}`);
-  console.warn("[prime-vault parser] Skipping items missing from wfcd/items.", { missingNames });
+  console.log(`::warning title=Unmapped Prime items::Skipped ${missingEntries.length} item(s) not (yet) in WFCD/warframe-items: ${missingNames.join(", ")}`);
+  console.warn("[prime-vault parser] Skipping items missing from WFCD/warframe-items.", { missingNames });
 }
 
 const mappedEntries: PrimeVaultInfoEntry[] = unmappedEntries.flatMap((entry) => {
@@ -149,7 +173,7 @@ const mappedEntries: PrimeVaultInfoEntry[] = unmappedEntries.flatMap((entry) => 
 
 await Deno.writeTextFile("data/vaultstate.json", JSON.stringify(mappedEntries));
 // Only remember the page hash once every entry could be mapped. Otherwise the next run would exit early on an unchanged
-// page and the skipped items would never be added after @wfcd/items catches up.
+// page and the skipped items would never be added after WFCD/warframe-items catches up.
 if (missingEntries.length === 0) {
   await Deno.writeTextFile("data/hash.json", JSON.stringify({ hash: wikiaVaultHash }));
 } else {

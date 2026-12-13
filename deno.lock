@@ -11,8 +11,7 @@
     "jsr:@std/internal@^1.0.12": "1.0.14",
     "jsr:@std/internal@^1.0.14": "1.0.14",
     "jsr:@std/path@1": "1.1.6",
-    "jsr:@std/path@^1.1.5": "1.1.6",
-    "npm:@wfcd/items@^1.1276.52": "1.1276.52_warframe-worldstate-data@3.21.0"
+    "jsr:@std/path@^1.1.5": "1.1.6"
   },
   "jsr": {
     "@b-fuze/deno-dom@0.1.56": {
@@ -62,23 +61,11 @@
       ]
     }
   },
-  "npm": {
-    "@wfcd/items@1.1276.52_warframe-worldstate-data@3.21.0": {
-      "integrity": "sha512-QgeM/dL+laXnYM5TNvN3NpCwbq0k9p8buI03uumvjCcTEeudqAUZWHJ7lAYj4cs4MZXyJfxoqDzZnasEpUAhxg==",
-      "dependencies": [
-        "warframe-worldstate-data"
-      ]
-    },
-    "warframe-worldstate-data@3.21.0": {
-      "integrity": "sha512-+xQoSSOpZ0ZwkwYlFcdjaiu6veEemCU0y5hE0wxiv0mqAElEffC2vOOJ8Cnok4sp6iacO2Gdsk1AqhDrYJhWtQ=="
-    }
-  },
   "workspace": {
     "dependencies": [
       "jsr:@b-fuze/deno-dom@~0.1.56",
       "jsr:@std/assert@^1.0.19",
-      "jsr:@std/encoding@^1.0.11",
-      "npm:@wfcd/items@^1.1276.52"
+      "jsr:@std/encoding@^1.0.11"
     ]
   }
 }
