@@ -59,13 +59,19 @@ function extractItemName(row: Element, category: TableCategory) {
     failUnparsableRow(category, "missing first cell", row);
   }
 
-  // The first <a> is usually just the item's icon image and has no text, so it can't be used as-is.
-  const linkNames = Array.from(firstCell.querySelectorAll("a")).map((a) => a.textContent?.trim()).filter((text) => !!text);
+  // Normally the cell is a tooltip span whose data-param-name holds the canonical item name.
+  // If the wiki's tooltip template fails (e.g. for brand-new items), the cell instead contains an error like
+  // `<a href="/w/Module:Tooltips">Tooltip</a> error: "<a href="/w/Rauta_Prime">Rauta Prime</a>" wasn't found in …`,
+  // so links into the wiki's Module: namespace must be skipped. The first <a> is often just the icon image without text.
+  const linkNames = Array.from(firstCell.querySelectorAll("a"))
+    .filter((a) => !a.getAttribute("href")?.startsWith("/w/Module:"))
+    .map((a) => a.textContent?.trim())
+    .filter((text) => !!text);
   // The wiki uses &nbsp; between words, which must be normalized to a regular space to match the items database.
-  const name = (linkNames[0]
-    ?? firstCell.querySelector("span[data-param-name]")?.getAttribute("data-param-name")?.trim()
-    ?? firstCell.textContent?.trim()
-    ?? "").replace(/\s+/g, " ");
+  const name = (firstCell.querySelector("span[data-param-name]")?.getAttribute("data-param-name")?.trim()
+    || linkNames[0]
+    || firstCell.textContent?.trim()
+    || "").replace(/\s+/g, " ");
 
   if (!name) {
     failUnparsableRow(category, "missing item name", row);
@@ -116,19 +122,36 @@ console.info("[prime-vault parser] Parsed vault rows.", {
 
 const primes = new Items().filter(a => a.name.includes("Prime"));
 const primesByName = new Map(primes.map((item) => [item.name, item]));
+// New Primes show up on the wiki a day or more before @wfcd/items contains them. A few unmappable names are therefore
+// expected right after a Prime release and are skipped with a warning. Many unmappable names more likely mean that
+// the parsing broke, so the run fails instead of publishing an incomplete vault state.
+const MAX_SKIPPED_ENTRIES = 5;
 const missingEntries = unmappedEntries.filter((entry) => !primesByName.has(entry.name));
-if (missingEntries.length > 0) {
+const missingNames = missingEntries.map((entry) => entry.name);
+if (missingEntries.length > MAX_SKIPPED_ENTRIES) {
   console.error("[prime-vault parser] Failed to map parsed names to wfcd/items Prime inventory.", {
     totalParsed: unmappedEntries.length,
     totalPrimesInDatabase: primes.length,
-    missingNames: missingEntries.map((entry) => entry.name),
+    missingNames,
   });
-  throw new Error(`Could not map ${missingEntries.length} parsed item(s) to the items database.`);
+  throw new Error(`Could not map ${missingEntries.length} parsed item(s) to the items database (limit: ${MAX_SKIPPED_ENTRIES}).`);
 }
-const mappedEntries: PrimeVaultInfoEntry[] = unmappedEntries.map((entry) => {
-  const item = primesByName.get(entry.name)!;
-  return { uniqueName: item.uniqueName, ...entry };
+if (missingEntries.length > 0) {
+  // GitHub Actions workflow command: shows up as a warning annotation on the run.
+  console.log(`::warning title=Unmapped Prime items::Skipped ${missingEntries.length} item(s) not (yet) in @wfcd/items: ${missingNames.join(", ")}`);
+  console.warn("[prime-vault parser] Skipping items missing from wfcd/items.", { missingNames });
+}
+
+const mappedEntries: PrimeVaultInfoEntry[] = unmappedEntries.flatMap((entry) => {
+  const item = primesByName.get(entry.name);
+  return item ? [{ uniqueName: item.uniqueName, ...entry }] : [];
 });
 
-Deno.writeTextFile("data/hash.json", JSON.stringify({ hash: encodeHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(wikiaVaultPage))) }));
-Deno.writeTextFile("data/vaultstate.json", JSON.stringify(mappedEntries));
+await Deno.writeTextFile("data/vaultstate.json", JSON.stringify(mappedEntries));
+// Only remember the page hash once every entry could be mapped. Otherwise the next run would exit early on an unchanged
+// page and the skipped items would never be added after @wfcd/items catches up.
+if (missingEntries.length === 0) {
+  await Deno.writeTextFile("data/hash.json", JSON.stringify({ hash: wikiaVaultHash }));
+} else {
+  console.info("[prime-vault parser] Not updating the page hash so skipped items are retried on the next run.");
+}
